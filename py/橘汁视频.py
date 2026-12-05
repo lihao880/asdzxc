@@ -676,7 +676,24 @@ class Spider(_BaseSpider):
             source_cn = fld(vm, 10) or '橘子'
             flag = self._video_flag(path, source)
             groups.setdefault(source_cn, []).append('%s$%s' % (title, flag))
-        froms = list(groups.keys())
+        # 2026-11-29 线路重排（据当日 5 次起播实测）：
+        #   自建4K-2(byteimg) 5/5、自建蓝光(picovr) 5/5 —— 整片 MP4，唯一稳定可播，置顶。
+        #   VIP4K(api.wki8.com) 2/5 间歇 502/超时、VIP蓝光(ts1.wki8.com) 2/5 间歇 403 —— 降级保留。
+        #   NN/NS 分片 403、神话/OO 主 403、自营/自建4K 假活(html/png)、QQ/QY/BL 第三方网页 —— 沉底。
+        def _prio(n):
+            n = str(n)
+            if '自建4K-2' in n or '自建4K-4' in n:  # byteimg 整片 mp4，实测 5/5 秒开
+                return 0
+            if '自建蓝光' in n:                    # picovr 整片 mp4，实测 5/5
+                return 1
+            if 'VIP4K' in n:                       # wki8 m3u8，2/5 间歇 502，保留作分片备选
+                return 2
+            if 'VIP蓝光' in n:                     # wki8 m3u8，2/5 间歇 403
+                return 3
+            if 'B蓝光' in n:                       # fengbao14 直链 m3u8
+                return 4
+            return 9                               # NN/OO/神话/NS/自营/自建4K/QQ/QY/BL：假活或403，沉底
+        froms = sorted(groups.keys(), key=_prio)
         urls = ['#'.join(groups[s]) for s in froms]
         if not froms:
             print('[橘汁] 详情无线路 id=%s name=%s' % (vid, name))
@@ -687,6 +704,45 @@ class Spider(_BaseSpider):
             'vod_play_from': '$$$'.join(froms),
             'vod_play_url': '$$$'.join(urls),
         }]}
+
+    def _probe_dead(self, url):
+        """2026-11-29 精简：只判「铁定不是视频」的假活，不再逐分片二次探测。
+
+        教训：旧版对 m3u8 前 2 个分片再发请求，上游偶发 502/403 就把整条线路判死返空，
+        且每条线路多 2~3 次网络往返、严重拖慢起播。现只判主资源本身：
+          - html 落地页（QQ/爱奇艺/B站/付费墙）、png/jpg 假图、主 404/402 -> 死
+          - 其余（含 403/502/超时/m3u8/mp4）一律放行，交给壳子切线路，绝不误杀。
+        结果缓存，判死的不再重复探。"""
+        if not url or not str(url).startswith('http'):
+            return False
+        ck = 'dead:' + url
+        if ck in self._pcache:
+            return self._pcache[ck]
+        verdict = False
+        try:
+            h = {'User-Agent': 'okhttp/3.12.1'}
+            if self.s is not None:
+                r = self.s.get(url, headers=h, timeout=8, allow_redirects=True, stream=True)
+                status, final = r.status_code, r.url
+                ctype = r.headers.get('Content-Type', '')
+                body = r.raw.read(400, decode_content=True) if hasattr(r, 'raw') else r.content[:400]
+            else:
+                req = urllib.request.Request(url, headers=h)
+                with urllib.request.urlopen(req, timeout=8, context=CTX) as resp:
+                    status, final = resp.status, resp.geturl()
+                    ctype = resp.headers.get('Content-Type', '')
+                    body = resp.read(400)
+            low = (ctype or '').lower()
+            text = body.decode('utf-8', 'replace').lower()
+            # 只有铁定不是视频的才判死；403/502/超时一律放行（上游可能间歇恢复）
+            if status in (402, 404) or 'image/' in low or 'text/html' in low or 'payment required' in text:
+                verdict = True
+        except Exception:
+            verdict = False   # 网络异常绝不误杀
+        if len(self._pcache) > 300:
+            self._pcache.pop(next(iter(self._pcache)), None)
+        self._pcache[ck] = verdict
+        return verdict
 
     def playerContent(self, flag, id, vipFlags):
         fid = id or ''
@@ -700,30 +756,46 @@ class Spider(_BaseSpider):
         # ★必须带 TTL：这些直链多数带 token/时间戳，15 分钟前的结果复用会直接 403。
         hit = self._pcache.get(fid)
         if hit and time.time() - hit[1] < 600:
+            if self._probe_dead(hit[0]):   # 假活则让壳子切下一条线路
+                return {'parse': 0, 'url': '', 'header': {'User-Agent': 'okhttp/3.12.1'}}
             return {'parse': 0, 'url': hit[0], 'header': {'User-Agent': 'okhttp/3.12.1'}}
         url, header = '', {}
-        try:
-            raw = self._proto_post('/api/proto/v5/videoUsableUrl',
-                                   {'vodPlayFrom': obj.get('vodPlayFrom', ''),
-                                    'playUrl': obj.get('playUrl', '')})
-            code, msg, data = self._api(raw)
-            pm = dec_msg(data)
-            url = fld(pm, 1)
-            if not url:
-                print('[橘汁] videoUsableUrl 空结果 code=%s msg=%s' % (code, msg))
-            for wt, hv in pm.get(6, []):
-                hm = dec_msg(hv)
-                k = fld(hm, 1)
-                if k:
-                    header[k] = fld(hm, 2)
-        except Exception:
-            pass
+        # 2026-11-29：videoUsableUrl 偶发返回空，重试一次再放弃，降低"点播没反应"。
+        pm = None
+        for _attempt in range(2):
+            try:
+                raw = self._proto_post('/api/proto/v5/videoUsableUrl',
+                                       {'vodPlayFrom': obj.get('vodPlayFrom', ''),
+                                        'playUrl': obj.get('playUrl', '')})
+                code, msg, data = self._api(raw)
+                pm = dec_msg(data)
+                url = fld(pm, 1)
+                for wt, hv in pm.get(6, []):
+                    hm = dec_msg(hv)
+                    k = fld(hm, 1)
+                    if k:
+                        header[k] = fld(hm, 2)
+                if url:
+                    break
+            except Exception:
+                pass
+        if not url:
+            print('[橘汁] videoUsableUrl 空结果(已重试) flag=%s' % obj.get('vodPlayFrom',''))
+        # 2026-12-05：个别线路 videoUsableUrl 解不开, 直接原样吐回 shvip-/JD-/xfy-
+        # 之类的内部标识(非 http), 壳子拿到当 URL 请求必然失败且卡起播。
+        # 判为无效 -> 返回空让壳子自动切下一条真线路。
+        if url and not str(url).lower().startswith('http'):
+            print('[橘汁] 非直链标识(%s) 判空切线路: %s' % (obj.get('vodPlayFrom',''), str(url)[:40]))
+            url = ''
         if url:
             if len(self._pcache) > 300:
                 self._pcache.pop(next(iter(self._pcache)), None)
             self._pcache[fid] = (url, time.time())
         if not header:
             header = {'User-Agent': 'okhttp/3.12.1'}
+        # 2026-11-23：假活线路（png/html/403）判死返回空，让壳子自动切下一条
+        if url and self._probe_dead(url):
+            return {'parse': 0, 'url': '', 'header': header}
         return {'parse': 0, 'url': url, 'header': header}
 
     def searchContent(self, key, quick, pg=1):
@@ -741,6 +813,50 @@ class Spider(_BaseSpider):
         return {'list': items, 'page': pg, 'pagecount': pages,
                 'total': total or len(items), 'limit': len(items)}
 
+
+# ---------------- 模块级转发（TVBox py 引擎入口） ----------------
+# 2026-12-05 补：原来只有 class Spider，没有模块级函数与 spider 别名，
+# 部分内核（如 EasyTV 12.x 的 py 加载器）按模块级调用 init/home/... 时找不到入口，
+# 表现为"整源无数据"。这里补标准的单例转发 + spider = Spider，兼容两种调用方式。
+_S = None
+
+def _gi():
+    global _S
+    if _S is None:
+        _S = Spider()
+    return _S
+
+def init(*a, **k):
+    return _gi().init(*a, **k)
+
+def homeContent(filter=False):
+    return _gi().homeContent(filter)
+
+def homeVideoContent():
+    return _gi().homeVideoContent()
+
+def categoryContent(tid, pg='1', filter=False, extend=None):
+    return _gi().categoryContent(tid, pg, filter, extend if extend is not None else '')
+
+def detailContent(ids, flags=None):
+    return _gi().detailContent(ids)
+
+def searchContent(key, quick=False, pg='1'):
+    return _gi().searchContent(key, quick, pg)
+
+def playerContent(flag, id, vipFlags=None):
+    return _gi().playerContent(flag, id, vipFlags)
+
+def localProxy(param):
+    return _gi().localProxy(param)
+
+def destroy():
+    try:
+        return _gi().destroy()
+    except Exception:
+        return None
+
+spider = Spider
 
 # ---------------- 离线自检 ----------------
 if __name__ == '__main__':
