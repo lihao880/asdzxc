@@ -1,7 +1,7 @@
 {
-    "spider": "https://s1.tuoguanyun.cn/autoupload/f/eix3x/20261130/gprz/0X0/easy11.30-1.png;md5;e6fb8af8059cb8babf7bc989541511ca",
+    "spider": "https://s1.tuoguanyun.cn/autoupload/f/eix3x/20261204/6Hv5/0X0/easy12.04-1.png;md5;7fe13e6e31e889c885651c7b4327fc89",
     "wallpaper": "http://127.0.0.1:9978/proxy?do=wallpaper",
-    "logo": "https://pic2.ziyuan.wang/user/Easy/2026/1/easy1_856a9fd04a026.png",
+    "logo": "https://pic2.ziyuan.wang/user/Easy/2026/11/easy1_856a9fd04a02.png",
     "danmaku": "http://127.0.0.1:9978/proxy?do=danmaku&name={name}&episode={episode}",
     "sites": [
         {
@@ -1553,23 +1553,16 @@
     }
 	],
 	"parses": [
+		{
+            "name": "自定义解析（配置中心设置）",
+            "type": 1,
+            "url": "http://127.0.0.1:9978/proxy?do=jxp&url="
+        },
 {
     "name": "解析聚合",
     "type": 1,
     "url": "http://niubi.69mini.com/api/?key=431a04a7ba75479aeffd826ec41afff7&url="
   },
-  {
-            "name": "小白解析",
-            "type": 1,
-            "url": "https://api.52xiaobai.cn/api/parse.php?token=8a7abd612eea54992353d426ea37f0a0&url=",
-            "ext": {
-                "header": {
-                    "user-agent": "Mozilla/5.0 (Linux; Android 13; V2049A Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/116.0.0.0 Mobile Safari/537.36"
-                }
-            }
-        },
-  
-    
     { "name": "gimy", "type": 1, "url": "https://player.gimy.bot/u/parse.php?url=" },
     {
     "name": "牛牛解析1",
