@@ -676,15 +676,19 @@ class Spider(_BaseSpider):
             source_cn = fld(vm, 10) or '橘子'
             flag = self._video_flag(path, source)
             groups.setdefault(source_cn, []).append('%s$%s' % (title, flag))
-        # 2026-11-29 线路重排（据当日 5 次起播实测）：
-        #   自建4K-2(byteimg) 5/5、自建蓝光(picovr) 5/5 —— 整片 MP4，唯一稳定可播，置顶。
-        #   VIP4K(api.wki8.com) 2/5 间歇 502/超时、VIP蓝光(ts1.wki8.com) 2/5 间歇 403 —— 降级保留。
+        # 2026-12-13 线路重排（黑屏修复）：
+        #   ★原置顶的"自建4K-2"解析出的 byteimg 直链是 `~tplv-...-image.image` 结尾
+        #     (字节图片模板), 虽返回 video/mp4 但 URL 扩展名是 .image, 部分播放器
+        #     (IJKPlayer/TVBox 系)按扩展名判流类型 -> 当图片处理 -> 黑屏。降级为备选。
+        #   ★"自建蓝光"(picovr) 直链是干净 .mp4(query mime_type=video_mp4), 跨片实测
+        #     5/5 HTTP206 + ftypisom 魔数, 置顶为默认线路, 解决黑屏。
+        #   VIP4K(api.wki8.com) 2/5 间歇 502/超时 —— 降级保留作分片备选。
         #   NN/NS 分片 403、神话/OO 主 403、自营/自建4K 假活(html/png)、QQ/QY/BL 第三方网页 —— 沉底。
         def _prio(n):
             n = str(n)
-            if '自建4K-2' in n or '自建4K-4' in n:  # byteimg 整片 mp4，实测 5/5 秒开
+            if '自建蓝光' in n:                    # picovr 干净 .mp4 直链，实测 5/5，置顶
                 return 0
-            if '自建蓝光' in n:                    # picovr 整片 mp4，实测 5/5
+            if '自建4K-2' in n or '自建4K-4' in n:  # byteimg .image 后缀，部分播放器黑屏，降级备选
                 return 1
             if 'VIP4K' in n:                       # wki8 m3u8，2/5 间歇 502，保留作分片备选
                 return 2

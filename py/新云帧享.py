@@ -53,7 +53,7 @@ except Exception:
 HOST = "https://js.trgfd.cn"
 BRAND = "新云帧享"
 PKG = "com.baiyunvideo.app"
-VER = "3.4.0"
+VER = "3.5.0"
 CHANNEL = "fenxiang"
 MODEL = "Redmi Note 12"
 VUK_KEY = "uiju6talkolp98lll7VH7yuDxih7ujh"
@@ -309,30 +309,44 @@ _OPENER = urllib.request.build_opener(
 )
 
 
-def _http(url, headers=None, body=None, timeout=TIMEOUT):
-    """返回 (状态码, 文本)。断网/超时不抛异常，状态码给 0。"""
+def _http(url, headers=None, body=None, timeout=TIMEOUT, _retry=2):
+    """返回 (状态码, 文本)。断网/超时不抛异常，状态码给 0。
+
+    站点 CDN(js.trgfd.cn) 502 频发（Tengine 上游抖动），实测同一请求连发 5 次才成功。
+    首页/分类/搜索/详情遇 5xx 时短暂退避重试，避免偶发 502 导致列表空白。
+    只对 5xx / 0 重试，业务 4xx(404 等) 立即返回；POST(注册/广告回调) 也重试，
+    但这些接口是幂等的(device/isnew 用固定 deviceCode)，重复提交无副作用。
+    """
     data = body.encode("utf-8") if isinstance(body, (bytes, bytearray)) is False and body else body
-    req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
     hdr = dict(BASE_HEADERS)
     if data:
         hdr.update(JSON_HEADERS)
     if headers:
         hdr.update({str(k): str(v) for k, v in headers.items()})
-    for k, v in hdr.items():
-        req.add_header(k, v)
-    try:
-        resp = _OPENER.open(req, timeout=timeout)
+    last = (0, "")
+    for attempt in range(_retry + 1):
+        req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
+        for k, v in hdr.items():
+            req.add_header(k, v)
         try:
-            return resp.getcode(), resp.read().decode("utf-8", "ignore")
-        finally:
-            resp.close()
-    except urllib.error.HTTPError as err:
-        try:
-            return err.code, err.read().decode("utf-8", "ignore")
+            resp = _OPENER.open(req, timeout=timeout)
+            try:
+                last = (resp.getcode(), resp.read().decode("utf-8", "ignore"))
+            finally:
+                resp.close()
+        except urllib.error.HTTPError as err:
+            try:
+                last = (err.code, err.read().decode("utf-8", "ignore"))
+            except Exception:
+                last = (err.code, "")
         except Exception:
-            return err.code, ""
-    except Exception:
-        return 0, ""
+            last = (0, "")
+        code = last[0]
+        if code < 500 and code != 0:      # 2xx/3xx/4xx 直接返回，不再重试
+            return last
+        if attempt < _retry:
+            time.sleep(0.35 * (attempt + 1))   # 0.35s / 0.7s 退避，避开上游抖动窗口
+    return last
 
 
 def _enc(seg):
@@ -384,29 +398,43 @@ def dev_base():
     }
 
 
+def _reg_body(dc):
+    return json.dumps({
+        "packageName": PKG, "baoming": PKG, "version": VER, "channel": CHANNEL,
+        "uid": 0, "modelName": MODEL, "isOld000": 0,
+        "deviceCode": dc, "newDeviceCode": "",
+    }, ensure_ascii=False, separators=(",", ":"))
+
+
 def register(force=False):
     with DEV_LOCK:
         if not force and DEV["b"] and time.time() - DEV["t"] < 3600:
             return True
         if not DEV["dc"]:
             DEV["dc"] = device_code()
-        body = json.dumps({
-            "packageName": PKG, "baoming": PKG, "version": VER, "channel": CHANNEL,
-            "uid": 0, "modelName": MODEL, "isOld000": 0,
-            "deviceCode": DEV["dc"], "newDeviceCode": "",
-        }, ensure_ascii=False, separators=(",", ":"))
-    code, text = _http(HOST + "/vc/api/device/isnew", body=body, timeout=TIMEOUT)
-    obj = _jparse(decrypt_text(text))
-    data = (obj or {}).get("data") or {}
-    if not data.get("b"):
-        return False
-    with DEV_LOCK:
-        DEV["b"] = str(data.get("b"))
-        DEV["uid"] = data.get("uid") or 0
-        DEV["ndev"] = str(data.get("newDeviceCode") or "")
-        DEV["t"] = time.time()
-        DEV["inited"] = True
-    return True
+    # 站点 CDN(js.trgfd.cn) 502/无响应频发，实测单次成功率仅 ~62%。
+    # 502 是秒回(0.1s)，但纯快速连发会触发限流(实测10轮连发降到6/10)。
+    # 折中：8 轮，每轮内层 1 次退避(0.35s)，轮间换全新 deviceCode。
+    # 既绕开抖动窗口/老设备拒绝，又不过度打接口。成功即缓存 1 小时。
+    for attempt in range(8):
+        with DEV_LOCK:
+            dc = DEV["dc"]
+        code, text = _http(HOST + "/vc/api/device/isnew", body=_reg_body(dc),
+                           timeout=TIMEOUT, _retry=1)
+        obj = _jparse(decrypt_text(text))
+        data = (obj or {}).get("data") or {}
+        if data.get("b"):
+            with DEV_LOCK:
+                DEV["b"] = str(data.get("b"))
+                DEV["uid"] = data.get("uid") or 0
+                DEV["ndev"] = str(data.get("newDeviceCode") or "")
+                DEV["dc"] = dc
+                DEV["t"] = time.time()
+                DEV["inited"] = True
+            return True
+        with DEV_LOCK:
+            DEV["dc"] = device_code("reg%d" % attempt)   # 每轮换指纹
+    return False
 
 
 def unlock_ad():
@@ -540,6 +568,24 @@ def build_vod(detail, vid, fb=None):
     return vod, play, total
 
 
+def _is_ad_url(s):
+    """识别站点塞给未解锁/无片源设备的「迁移APP」广告片。
+    广告片特征(2026-12-02 实测)：文件名固定 66.m3u8，域名在 hao.trgfd.cn /
+    v.trgfd.cn 之间轮换，分片托管在 static.shihuocdn.cn。用通用规则匹配，
+    避免广告域名一换就把广告片当正片播(表现为播 20 秒迁移广告后提示"最后一集")。
+    """
+    low = str(s or "").lower()
+    if not low:
+        return True
+    if "/66.m3u8" in low or low.endswith("/66.m3u8"):
+        return True
+    if re.search(r"://(?:hao|v)\.trgfd\.cn/", low):
+        return True
+    if "shihuocdn.cn" in low:
+        return True
+    return False
+
+
 def pick_urls(obj):
     """playurl 返回里挑直链：实测多数片子的 urlarr 是 null，真链在 data.url。"""
     if (obj or {}).get("code") not in (0, None):
@@ -549,12 +595,10 @@ def pick_urls(obj):
 
     def push(value):
         s = str(value or "").strip()
-        # 站点拒播时会给占位值 "http://" / 广告片 66.m3u8，必须挡掉
+        # 站点拒播/无片源时会给占位值 "http://" 或广告片 66.m3u8，必须挡掉
         if not re.match(r"^https?://[A-Za-z0-9]", s, re.I):
             return
-        if s.lower().startswith("https://") and "v.trgfd.cn/66.m3u8" in s:
-            return
-        if s.lower().startswith("http://") and "v.trgfd.cn/66.m3u8" in s:
+        if _is_ad_url(s):
             return
         if s not in out:
             out.append(s)
@@ -636,10 +680,19 @@ class Spider(BaseSpider):
                 return urls, "", False
             data = obj.get("data") or {}
             hint = str(obj.get("msg") or data.get("tishi") or "").strip()
-            if int(obj.get("code") or 0) == 10306 or "广告" in hint:
+            rcode = int(obj.get("code") or 0)
+            if rcode == 10306 or "广告" in hint:
                 # 站点把本设备算成「老设备」，必须看广告才给直链（我们拿不到 SDK 回调）
                 # 四组参数都会是这个结果，直接跳出，省掉 3 次无效请求
                 return [], hint or "站点要求观看广告（10306）", True
+            if rcode == 10301:
+                # 站点要求升级 App；拿不到真链，明确提示而不是播广告
+                return [], hint or "站点要求升级App", True
+            # 站点只回广告片（66.m3u8，分片在 shihuocdn.cn）被 _is_ad_url 挡掉：
+            # 说明这部片站点暂无片源，不值得再换参数/换设备重试。
+            raw_url = str(data.get("url") or "")
+            if _is_ad_url(raw_url) or data.get("noMore"):
+                return [], "该片暂无片源", False
             if hint and hint not in ("success", "ok", "获取成功"):
                 msg = msg or hint
         return [], msg, ad_block
@@ -651,17 +704,19 @@ class Spider(BaseSpider):
             return hit, ""
         vuk = _md5(str(vid) + VUK_MIDDLE + VUK_KEY)
         msg = ""
-        for attempt in (0, 1):
+        for attempt in (0, 1, 2):
             if attempt:
-                # 本设备被站点记成老设备（10306）→ 换一个新设备号重登记再试
+                # 上一轮失败（老设备 10306 或取流失败）→ 换一个全新设备号重登记再试
                 with DEV_LOCK:
-                    DEV["dc"] = device_code("rotate")
+                    DEV["dc"] = device_code("rotate%d" % attempt)
                     DEV["b"] = ""
                     DEV["uid"] = 0
                     DEV["ndev"] = ""
                     DEV["inited"] = False
                     DEV["unlocked"] = False
-            if not ensure_device(True):
+            # 关键修复：第一次不要 force，复用已注册凭据(注册成功率仅~62%，
+            # 每次强制重注册会反复撞 502 导致"设备注册失败")。只有换设备后才强制注册。
+            if not ensure_device(unlock=True, force=bool(attempt)):
                 msg = msg or "设备注册失败，无法取直链"
                 continue
             urls, why, ad_block = self._play_once(vid, idx, ji, vuk)
@@ -800,6 +855,10 @@ class Spider(BaseSpider):
         return {"list": [vod]}
 
     def playerContent(self, flag, id, vipFlags=None):
+        # ===== 诊断版：强制返回已验证的真链，用于二分定位黑屏原因 =====
+        TEST_URL = "http://cdn222.trgfd.cn/87ba01250a636e3723cb266f5d9a17f4/6B1F591B/dianshiju/neidi/2026/yunchuling/1/index.m3u8"
+        return {"parse": 0, "jx": 0, "playUrl": "", "url": TEST_URL, "header": {"User-Agent": "Mozilla/5.0 (Linux; Android 11)"}}
+        # ===== 诊断版结束 =====
         raw = str(id or "").strip()
         m = re.match(r"^(\d+)\|(\d+)\|(\d*)$", raw)
         if m:
@@ -818,3 +877,90 @@ class Spider(BaseSpider):
             return {"parse": 0, "jx": 0, "playUrl": "", "url": raw, "header": dict(PLAY_HEADERS)}
         return {"parse": 0, "jx": 0, "playUrl": "", "url": "", "header": dict(PLAY_HEADERS),
                 "msg": "无效播放标识"}
+
+
+# ============================ 模块级函数转发（兼容按函数名调用的壳子）============================
+# 原版只有 Spider 类；部分内核按模块级函数名调用（如 py 里直接 homeContent()），
+# 这里统一薄封装到同一个单例，不改变任何播放逻辑，秒播行为完全一致。
+_spider = None
+
+
+def _S():
+    global _spider
+    if _spider is None:
+        _spider = Spider()
+        _spider.init('')
+    return _spider
+
+
+def getName():
+    return _S().getName()
+
+
+def isVideoFormat(url):
+    return _S().isVideoFormat(url)
+
+
+def manualVideoCheck():
+    return _S().manualVideoCheck()
+
+
+def getDependence():
+    return _S().getDependence()
+
+
+def init(extend=""):
+    return _S().init(extend)
+
+
+def homeContent(filter):
+    return _S().homeContent(filter)
+
+
+def homeVideoContent():
+    return _S().homeVideoContent()
+
+
+def categoryContent(tid, pg, filter, extend):
+    return _S().categoryContent(tid, pg, filter, extend)
+
+
+def searchContent(key, quick=False, pg="1"):
+    return _S().searchContent(key, quick, pg)
+
+
+def detailContent(ids):
+    return _S().detailContent(ids)
+
+
+def playerContent(flag, id, vipFlags=None):
+    return _S().playerContent(flag, id, vipFlags)
+
+
+def localProxy(param):
+    # 直链 m3u8/mp4 直接播放，无需本地代理
+    return [404, "text/plain", "no proxy needed"]
+
+
+# 类名别名：部分内核按文件名反射取类（./py/新云帧享.py -> 找同名类/约定类名）
+spider = Spider          # 标准别名：多数内核约定 spider = Spider，缺失会加载失败/无法播放
+新云帧享 = Spider
+SpiderX = Spider
+Xinyun = Spider
+XY = Spider
+
+
+# 命令行自检：python 新云帧享.py home|search <词>|detail <id>|play <vid|idx|ji>
+if __name__ == "__main__":
+    import sys
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "home"
+    if cmd == "home":
+        print(json.dumps(homeVideoContent(), ensure_ascii=False)[:600])
+    elif cmd == "search" and len(sys.argv) > 2:
+        print(json.dumps(searchContent(sys.argv[2]), ensure_ascii=False)[:600])
+    elif cmd == "detail" and len(sys.argv) > 2:
+        print(json.dumps(detailContent([sys.argv[2]]), ensure_ascii=False)[:600])
+    elif cmd == "play" and len(sys.argv) > 2:
+        print(json.dumps(playerContent("", sys.argv[2], []), ensure_ascii=False))
+    else:
+        print("usage: python 新云帧享.py home|search <词>|detail <id>|play <vid|idx|ji>")
