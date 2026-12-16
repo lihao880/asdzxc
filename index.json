@@ -49,7 +49,7 @@
       "key": "新云帧享",
       "name": "新云帧享",
       "type": 3,
-      "api": "./py2/新云帧享.py",
+      "api": "./py/新云帧享.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -58,7 +58,7 @@
       "key": "影探聚合",
       "name": "影探聚合.py",
       "type": 3,
-      "api": "./py2/影探聚合.py",
+      "api": "./py/影探聚合.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -67,25 +67,17 @@
       "key": "橘汁视频",
       "name": "橘汁视频",
       "type": 3,
-      "api": "./py2/橘汁视频.py",
+      "api": "./py/橘汁视频.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
-    {
-      "key": "优宝影视",
-      "name": "优宝影视",
-      "type": 3,
-      "api": "./py2/优宝影视.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
+
     {
       "key": "BV剧院.py",
       "name": "BV剧院.py",
       "type": 3,
-      "api": "./py2/BV剧院.py",
+      "api": "./py/BV剧院.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -94,7 +86,7 @@
       "key": "珀末4k_修复版.py",
       "name": "珀末4k_修复版.py",
       "type": 3,
-      "api": "./py2/珀末4k_修复版.py",
+      "api": "./py/珀末4k_修复版.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -103,7 +95,7 @@
   "key": "看客",
   "name": "看客",
   "type": 3,
-  "api": "./py2/看客.py",
+  "api": "./py/看客.py",
   "searchable": 1,
   "quickSearch": 1,
   "filterable": 1,
@@ -113,14 +105,14 @@
       "key": "cj1nym_secure",
       "name": "青花瓷影视",
       "type": 3,
-      "api": "./py2/青花瓷影视_加密版.py",
+      "api": "./py/青花瓷影视_加密版.py",
       "ext": "{\"key\":\"Lz#2026!qH8vT3$kW9pR\"}"
     },
     {
       "key": "小鹿电影网_加密版.py",
       "name": "小鹿电影网_加密版.py",
       "type": 3,
-      "api": "./py2/小鹿电影网_加密版.py",
+      "api": "./py/小鹿电影网_加密版.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -129,7 +121,7 @@
   "key": "库克",
   "name": "库克",
   "type": 3,
-  "api": "./py2/库克.py",
+  "api": "./py/库克.py",
   "searchable": 1,
   "quickSearch": 1,
   "filterable": 1,
@@ -139,7 +131,7 @@
       "key": "玩偶免登录夸克.py",
       "name": "玩偶免登录夸克.py",
       "type": 3,
-      "api": "./py2/玩偶免登录夸克.py",
+      "api": "./py/玩偶免登录夸克.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -148,7 +140,7 @@
       "key": "木偶免登录夸克.py",
       "name": "木偶免登录夸克.py",
       "type": 3,
-      "api": "./py2/木偶免登录夸克.py",
+      "api": "./py/木偶免登录夸克.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -157,7 +149,7 @@
       "key": "py_珀末4k.py",
       "name": "py_珀末4k.py",
       "type": 3,
-      "api": "./py2/py_珀末4k.py",
+      "api": "./py/py_珀末4k.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -166,25 +158,17 @@
       "key": "4K资源聚合",
       "name": "4K资源聚合.py",
       "type": 3,
-      "api": "./py2/4K资源聚合.py",
+      "api": "./py/4K资源聚合.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
-   {
-      "key": "瓜子影视",
-      "name": "瓜子影视",
-      "type": 3,
-      "api": "./py2/瓜子影视.py",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
+
     {
       "key": "悦视界",
       "name": "悦视界",
       "type": 3,
-      "api": "./py2/悦视界.py",
+      "api": "./py/悦视界.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -194,7 +178,7 @@
       "key": "片库4K",
       "name": "片库4K.py",
       "type": 3,
-      "api": "./py2/片库4K.py",
+      "api": "./py/片库4K.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -203,7 +187,7 @@
       "key": "y5影院",
       "name": "Y5影院",
       "type": 3,
-      "api": "./py2/Y5影院.py",
+      "api": "./py/Y5影院.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -212,7 +196,7 @@
       "key": "红果",
       "name": "红果短剧",
       "type": 3,
-      "api": "./py2/红果.py",
+      "api": "./py/红果.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -229,7 +213,7 @@
       "key": "MiFun动漫",
       "name": "MiFun动漫.py",
       "type": 3,
-      "api": "./py2/MiFun动漫.py",
+      "api": "./py/MiFun动漫.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
